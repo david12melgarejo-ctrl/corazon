@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Para ti ♥</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    }
+
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      background-color: #000000;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="corazonCanvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById("corazonCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const COLOR_FONDO = "#000000";
+    const TONOS_ROSADO = [
+      "#FF1E6E",
+      "#FF3B8D",
+      "#FF5CA8",
+      "#FF85C2",
+      "#FF2A85",
+      "#FFA6D5"
+    ];
+    const TONOS_DESTELLO = [
+      "#FFD6EB",
+      "#FFFFFF",
+      "#FFB3D9"
+    ];
+
+    const FRASES_POR_IDIOMA = [
+      "Te amo", "I love you", "Je t'aime", "Ti amo",
+      "Ich liebe dich", "Eu te amo", "愛してる", "사랑해",
+      "Я тебя люблю", "أحبك", "Te quiero", "Ik hou van jou",
+      "Jeg elsker deg", "Kocham cię", "Σ'αγαπώ", "Seni seviyorum",
+      "Jag älskar dig", "Rakastan sinua", "Miluji tě", "Ľúbim ťa",
+      "Szeretlek", "Te iubesc", "Volim te", "Te dua",
+      "Es tevi mīlu", "Aš tave myliu", "Ma armastan sind", "S'agapo",
+      "Aloha au ia 'oe", "Nakuupenda", "Ngiyakuthanda", "Ke a go rata",
+      "Mo ni fe e", "A hụrụ m gị n'anya", "Main tumse pyaar karta hoon", "Ninna preetisuttene",
+      "Nenu ninnu premistunnanu", "Naan unnai kaadhalikkiren", "Ami tomay bhalobashi", "Tôi yêu bạn",
+      "Chan rak khun", "Aku cinta kamu", "Mahal kita", "Aroha nui",
+      "Ina son ki", "Wana heb you", "T'estimo", "Maite zaitut",
+      "Quérote", "Mwen renmen ou", "Ek is lief vir jou", "Ndinokuda",
+      "Kuv hlub koj", "Mən səni sevirəm", "Մե քեզ սիրում եմ", "მე შენ მიყვარხარ",
+      "دوستت دارم", "אני אוהב אותך", "मैं तुमसे प्यार करता हूँ", "તમને પ્રેમ કરું છું",
+      "ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ", "তুমি আমার ভালোবাসা", "ฉันรักเธอ", "ខ្ញុំស្រឡាញ់អ្នក",
+      "ຂ້ອຍຮັກເຈົ້າ", "မင်းကိုချစ်တယ်"
+    ];
+
+    let ancho = window.innerWidth;
+    let alto = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let centroX = ancho / 2;
+    let centroY = alto / 2 - 20;
+    let escalaBase = 1;
+
+    let puntos = [];
+    let palabrasActivas = [];
+    let indiceAnimacion = 0;
+    let fase = "apareciendo";
+    let faseLatido = 0;
+    let ultimoTiempo = 0;
+    let acumuladorPaso = 0;
+    let acumuladorLatido = 0;
+    let acumuladorDestello = 0;
+    let acumuladorEstado = 0;
+    let destellosActivos = new Map();
+
+    function ecuacionCorazon(t, escala) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y = -(
+        13 * Math.cos(t) -
+        5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) -
+        Math.cos(4 * t)
+      );
+      return { x: x * escala, y: y * escala };
+    }
+
+    function dentroDeSilueta(px, py, escalaMax) {
+      const nx = (px - centroX) / (16 * escalaMax);
+      const ny = (py - centroY) / (17 * escalaMax);
+      const valor = Math.pow(nx * nx + ny * ny - 1, 3) - nx * nx * Math.pow(ny, 3);
+      return valor <= 0.06;
+    }
+
+    function tamanoAjustado(frase, tamanoBase, esBorde) {
+      const longitud = frase.length;
+      let ajuste = 1.0;
+      if (longitud > 18) ajuste = 0.64;
+      else if (longitud > 12) ajuste = 0.74;
+      else if (longitud > 7) ajuste = 0.86;
+
+      let tamano = Math.max(8, Math.round(tamanoBase * ajuste * escalaBase));
+      if (esBorde) tamano = Math.max(9, tamano);
+      return tamano;
+    }
+
+    function hayColision(izq1, der1, arr1, aba1, ocupados) {
+      const padX = Math.max(5, 8 * escalaBase);
+      const padY = Math.max(3, 5 * escalaBase);
+      for (const [izq2, der2, arr2, aba2] of ocupados) {
+        if (
+          !(
+            der1 + padX < izq2 ||
+            izq1 - padX > der2 ||
+            aba1 + padY < arr2 ||
+            arr1 - padY > aba2
+          )
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function generarCoordenadasLimpias() {
+      const escalaMax = Math.min(ancho / 46, (alto - 110) / 38);
+      escalaBase = Math.max(0.62, Math.min(1.25, escalaMax / 17.5));
+
+      const capas = [
+        [escalaMax * 1.0, 12, 0.072, true],
+        [escalaMax * 0.84, 11, 0.092, false],
+        [escalaMax * 0.68, 10, 0.11, false],
+        [escalaMax * 0.52, 9.5, 0.128, false],
+        [escalaMax * 0.365, 9, 0.148, false],
+        [escalaMax * 0.215, 8.5, 0.175, false]
+      ];
+
+      const ocupados = [];
+      const candidatos = [];
+      const idiomas = [...new Set(FRASES_POR_IDIOMA)];
+      for (let i = idiomas.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [idiomas[i], idiomas[j]] = [idiomas[j], idiomas[i]];
+      }
+
+      let idxIdioma = 0;
+      for (const [escala, tamanoBase, paso, esBorde] of capas) {
+        let t = 0.0;
+        while (t < Math.PI * 2) {
+          const { x: dx, y: dy } = ecuacionCorazon(t, escala);
+          const px = centroX + dx;
+          const py = centroY + dy;
+          const frase = idiomas[idxIdioma % idiomas.length];
+          idxIdioma++;
+          const color = TONOS_ROSADO[Math.floor(Math.random() * TONOS_ROSADO.length)];
+          candidatos.push({ px, py, frase, color, tamanoBase, escala, esBorde });
+          t += paso;
+        }
+      }
+
+      candidatos.sort((a, b) => {
+        if (a.esBorde !== b.esBorde) return a.esBorde ? -1 : 1;
+        return b.escala - a.escala;
+      });
+
+      const nuevosPuntos = [];
+      for (const item of candidatos) {
+        if (!dentroDeSilueta(item.px, item.py, escalaMax * 1.03)) continue;
+
+        const peso = item.esBorde || item.escala >= escalaMax * 0.63 ? "bold" : "normal";
+        let tamano = tamanoAjustado(item.frase, item.tamanoBase, item.esBorde);
+        ctx.font = `${peso} ${tamano}px "Segoe UI", sans-serif`;
+        let anchoReal = ctx.measureText(item.frase).width;
+        let altoReal = tamano * 1.3;
+
+        let izq = item.px - anchoReal / 2;
+        let der = item.px + anchoReal / 2;
+        let arr = item.py - altoReal / 2;
+        let aba = item.py + altoReal / 2;
+
+        if (item.esBorde && !dentroDeSilueta(izq, item.py, escalaMax * 1.07)) {
+          tamano = Math.max(8, tamano - 1);
+          ctx.font = `${peso} ${tamano}px "Segoe UI", sans-serif`;
+          anchoReal = ctx.measureText(item.frase).width;
+          altoReal = tamano * 1.3;
+          izq = item.px - anchoReal / 2;
+          der = item.px + anchoReal / 2;
+          arr = item.py - altoReal / 2;
+          aba = item.py + altoReal / 2;
+        }
+
+        if (!hayColision(izq, der, arr, aba, ocupados)) {
+          ocupados.push([izq, der, arr, aba]);
+          nuevosPuntos.push({
+            x: item.px,
+            y: item.py,
+            frase: item.frase,
+            color: item.color,
+            tamano,
+            peso,
+            esBorde: item.esBorde,
+            dist: Math.hypot(item.px - centroX, item.py - centroY)
+          });
+        }
+      }
+
+      nuevosPuntos.sort((a, b) => {
+        if (a.esBorde !== b.esBorde) return a.esBorde ? -1 : 1;
+        return b.dist - a.dist;
+      });
+
+      puntos = nuevosPuntos;
+    }
+
+    function ajustarTamanoCanvas() {
+      ancho = window.innerWidth;
+      alto = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      centroX = ancho / 2;
+      centroY = alto / 2 - 20;
+
+      canvas.width = Math.floor(ancho * dpr);
+      canvas.height = Math.floor(alto * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      generarCoordenadasLimpias();
+      reiniciarCiclo();
+    }
+
+    function reiniciarCiclo() {
+      palabrasActivas = [];
+      destellosActivos.clear();
+      indiceAnimacion = 0;
+      fase = "apareciendo";
+      faseLatido = 0;
+      acumuladorPaso = 0;
+      acumuladorLatido = 0;
+      acumuladorDestello = 0;
+      acumuladorEstado = 0;
+    }
+
+    function actualizarDestellos(dt, ahora) {
+      if (fase === "pausa_vacia") return;
+
+      for (const [idx, expira] of destellosActivos.entries()) {
+        if (ahora >= expira) {
+          destellosActivos.delete(idx);
+        }
+      }
+
+      acumuladorDestello += dt;
+      if (acumuladorDestello >= 300 && palabrasActivas.length > 0) {
+        acumuladorDestello = 0;
+        const cantidad = Math.min(4, palabrasActivas.length);
+        for (let i = 0; i < cantidad; i++) {
+          const elegido = palabrasActivas[Math.floor(Math.random() * palabrasActivas.length)];
+          const destello = TONOS_DESTELLO[Math.floor(Math.random() * TONOS_DESTELLO.length)];
+          destellosActivos.set(elegido, { color: destello, expira: ahora + 240 });
+        }
+      }
+    }
+
+    function actualizarEstado(dt) {
+      if (fase === "apareciendo") {
+        acumuladorPaso += dt;
+        while (acumuladorPaso >= 28 && fase === "apareciendo") {
+          acumuladorPaso -= 28;
+          if (indiceAnimacion < puntos.length) {
+            palabrasActivas.push(indiceAnimacion);
+            indiceAnimacion++;
+          } else {
+            fase = "pausa_llena";
+            acumuladorEstado = 0;
+          }
+        }
+      } else if (fase === "pausa_llena") {
+        acumuladorEstado += dt;
+        if (acumuladorEstado >= 1400) {
+          acumuladorEstado = 0;
+          acumuladorPaso = 0;
+          fase = "desapareciendo";
+          indiceAnimacion = palabrasActivas.length - 1;
+        }
+      } else if (fase === "desapareciendo") {
+        acumuladorPaso += dt;
+        while (acumuladorPaso >= 24 && fase === "desapareciendo") {
+          acumuladorPaso -= 24;
+          if (indiceAnimacion >= 0) {
+            const eliminado = palabrasActivas.pop();
+            destellosActivos.delete(eliminado);
+            indiceAnimacion--;
+          } else {
+            fase = "pausa_vacia";
+            acumuladorEstado = 0;
+          }
+        }
+      } else if (fase === "pausa_vacia") {
+        acumuladorEstado += dt;
+        if (acumuladorEstado >= 550) {
+          reiniciarCiclo();
+        }
+      }
+    }
+
+    function dibujarEscena(ahora) {
+      ctx.fillStyle = COLOR_FONDO;
+      ctx.fillRect(0, 0, ancho, alto);
+
+      const escalaLatido = fase === "pausa_vacia" ? 1.0 : 1.0 + 0.045 * Math.sin(faseLatido);
+
+      ctx.save();
+      ctx.translate(centroX, centroY);
+      ctx.scale(escalaLatido, escalaLatido);
+      ctx.translate(-centroX, -centroY);
+
+      for (const idx of palabrasActivas) {
+        const p = puntos[idx];
+        if (!p) continue;
+        const infoDestello = destellosActivos.get(idx);
+        const colorFinal = infoDestello && ahora < infoDestello.expira ? infoDestello.color : p.color;
+
+        ctx.font = `${p.peso} ${p.tamano}px "Segoe UI", sans-serif`;
+        ctx.fillStyle = colorFinal;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(p.frase, p.x, p.y);
+      }
+
+      ctx.restore();
+
+      const tamanoMensaje = Math.max(13, Math.round(17 * escalaBase));
+      ctx.font = `italic bold ${tamanoMensaje}px Georgia, serif`;
+      ctx.fillStyle = "#FF99CC";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        "Eres mi persona favorita en cualquier idioma ♥",
+        centroX,
+        alto - Math.max(32, 48 * escalaBase)
+      );
+    }
+
+    function bucle(ahora) {
+      if (!ultimoTiempo) ultimoTiempo = ahora;
+      const dt = Math.min(100, ahora - ultimoTiempo);
+      ultimoTiempo = ahora;
+
+      if (fase !== "pausa_vacia") {
+        acumuladorLatido += dt;
+        while (acumuladorLatido >= 40) {
+          acumuladorLatido -= 40;
+          faseLatido += 0.14;
+          if (faseLatido >= Math.PI * 2) {
+            faseLatido -= Math.PI * 2;
+          }
+        }
+      }
+
+      actualizarEstado(dt);
+      actualizarDestellos(dt, ahora);
+      dibujarEscena(ahora);
+
+      requestAnimationFrame(bucle);
+    }
+
+    window.addEventListener("resize", ajustarTamanoCanvas);
+    ajustarTamanoCanvas();
+    requestAnimationFrame(bucle);
+  </script>
+</body>
+</html>
